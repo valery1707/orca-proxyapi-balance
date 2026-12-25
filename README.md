@@ -39,6 +39,8 @@
 
 Баланс запрашивается у `GET <origin>/proxyapi/balance` (по умолчанию `https://api.proxyapi.ru/proxyapi/balance`) с заголовком `Authorization: Bearer <apiKey>`.
 
+Запросы идут через встроенный в Orca Node.js. Если в системе установлены собственные или корпоративные корневые сертификаты, плагин при первом запросе добавляет системные CA из хранилища ОС (`tls.getCACertificates('system')`, Node 24+) к стандартным — иначе `fetch` падает с `UNABLE_TO_GET_ISSUER_CERT_LOCALLY` за корпоративным прокси или с самоподписанным CA.
+
 ## Настройки
 
 | Ключ | По умолчанию | Описание |

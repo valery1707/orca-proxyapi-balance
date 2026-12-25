@@ -1,3 +1,5 @@
+import { trustSystemCertificates } from './tls'
+
 export type BalanceBudget = {
   limit: number
   used: number
@@ -70,6 +72,9 @@ export async function fetchBalance(options: FetchBalanceOptions): Promise<Balanc
   const fetchImpl = options.fetchImpl ?? globalThis.fetch
   if (typeof fetchImpl !== 'function') {
     throw new ProxyApiError('network', 'В этой среде недоступен fetch для запроса к ProxyAPI.')
+  }
+  if (!options.fetchImpl) {
+    trustSystemCertificates()
   }
 
   if (options.signal?.aborted) {
