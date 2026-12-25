@@ -1,5 +1,7 @@
 # ProxyAPI Balance for Orca
 
+[![CI](https://github.com/valery1707/orca-proxyapi-balance/actions/workflows/ci.yml/badge.svg)](https://github.com/valery1707/orca-proxyapi-balance/actions/workflows/ci.yml)
+
 Плагин для [Orca](https://orca.dev), который показывает текущий баланс [ProxyAPI](https://proxyapi.ru) в нижней статусной панели.
 
 > Ранняя версия (MVP): статус-бар, настройки, чтение конфигурации OpenCode и хранение истории замеров. Панель с графиком появится в следующем обновлении.
@@ -88,11 +90,20 @@
 ## Разработка
 
 ```sh
+npm ci
 orca plugin validate .
-orca plugin test .
+orca plugin check .
 orca plugin types .
+npm run typecheck
+orca plugin test .
 orca plugin dev watch .
 ```
+
+Те же проверки (кроме `dev watch`) выполняются в GitHub Actions на Linux — см. `.github/workflows/ci.yml`.
+
+## Релизы
+
+Тег вида `vX.Y.Z` должен совпадать с `version` в `orca-plugin.json` и `package.json`. При пуше тега workflow `Release` повторно запускает проверки и создаёт GitHub Release; Orca устанавливает плагин из репозитория по последнему тегу версии.
 
 ## Лицензия
 

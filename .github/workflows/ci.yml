@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+  workflow_call:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: true
+
+env:
+  NODE_VERSION: 24
+  # Keep in sync with the release notes / orca-plugin.json engines.orca.
+  ORCA_VERSION: 1.4.322
+
+jobs:
+  verify:
+    name: Validate, typecheck and test
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v7.0.1
+        with:
+          persist-credentials: false
+
+      - name: Set up Node.js
+        uses: actions/setup-node@v7.2.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: npm
+
+      - name: Install dev dependencies
+        run: npm ci --ignore-scripts
+
+      - name: Install Orca CLI
+        run: |
+          set -euo pipefail
+          deb="orca-ide_${ORCA_VERSION}_amd64.deb"
+          curl -fsSL --retry 3 --retry-delay 5 \
+            -o "/tmp/${deb}" \
+            "https://github.com/stablyai/orca/releases/download/v${ORCA_VERSION}/${deb}"
+          sudo apt-get update
+          sudo DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends "/tmp/${deb}"
+          orca-ide --version
+
+      - name: Validate plugin
+        run: orca-ide plugin validate .
+
+      - name: Check plugin components
+        run: orca-ide plugin check .
+
+      - name: Generate Orca typings
+        run: orca-ide plugin types .
+
+      - name: Typecheck
+        run: npm run typecheck
+
+      - name: Run tests
+        run: orca-ide plugin test .
