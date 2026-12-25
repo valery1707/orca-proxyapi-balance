@@ -1,0 +1,14 @@
+{
+  "name": "orca-proxyapi-balance",
+  "version": "0.1.0",
+  "private": true,
+  "description": "Orca plugin that shows the current ProxyAPI balance in the status bar",
+  "license": "MIT",
+  "scripts": {
+    "typecheck": "tsc -p ."
+  },
+  "devDependencies": {
+    "@types/node": "24.19.5",
+    "typescript": "7.1.2"
+  }
+}
