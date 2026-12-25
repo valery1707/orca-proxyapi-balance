@@ -1,0 +1,91 @@
+{
+  "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
+  "manifestVersion": 2,
+  "id": "proxyapi-balance",
+  "name": "ProxyAPI Balance",
+  "version": "0.1.0",
+  "description": "Shows the current ProxyAPI balance in Orca's status bar and keeps a history of balance readings.",
+  "author": {
+    "name": "Valeriy Vyrva",
+    "url": "https://github.com/valery1707"
+  },
+  "repository": "https://github.com/valery1707/orca-proxyapi-balance",
+  "homepage": "https://github.com/valery1707/orca-proxyapi-balance",
+  "license": "MIT",
+  "engines": {
+    "orca": ">=1.4.300"
+  },
+  "execution": "trusted-worker",
+  "pluginApi": 1,
+  "main": "src/worker.ts",
+  "capabilities": [
+    {
+      "kind": "settings:own"
+    },
+    {
+      "kind": "storage:own"
+    }
+  ],
+  "contributes": {
+    "statusBarItems": [
+      {
+        "id": "balance",
+        "text": "ProxyAPI: …",
+        "icon": "gauge",
+        "tone": "neutral",
+        "tooltip": "ProxyAPI: ожидание данных о балансе",
+        "alignment": "right",
+        "command": "proxyapi-balance.refresh"
+      }
+    ],
+    "commands": [
+      {
+        "id": "proxyapi-balance.refresh",
+        "title": "ProxyAPI Balance: Refresh Now"
+      }
+    ],
+    "settings": [
+      {
+        "key": "configPath",
+        "title": "OpenCode config path",
+        "description": "Path to OpenCode's opencode.json(c). Leave empty to use the global config: $OPENCODE_CONFIG_DIR, $XDG_CONFIG_HOME/opencode or ~/.config/opencode.",
+        "type": "string",
+        "default": "",
+        "placeholder": "~/.config/opencode/opencode.json"
+      },
+      {
+        "key": "providerId",
+        "title": "OpenCode provider ID",
+        "description": "Provider key under \"providers\" whose settings.baseURL and settings.apiKey are used.",
+        "type": "string",
+        "default": "proxyapi",
+        "placeholder": "proxyapi"
+      },
+      {
+        "key": "refreshIntervalSec",
+        "title": "Refresh interval (seconds)",
+        "description": "How often the balance is requested from ProxyAPI.",
+        "type": "integer",
+        "default": 15,
+        "minimum": 5,
+        "maximum": 3600
+      },
+      {
+        "key": "lowBalanceThreshold",
+        "title": "Low balance warning (RUB)",
+        "description": "Show a warning tone when the balance is at or below this amount. Set to 0 to disable.",
+        "type": "number",
+        "default": 100,
+        "minimum": 0
+      },
+      {
+        "key": "balanceUrl",
+        "title": "Balance endpoint URL (optional)",
+        "description": "Leave empty to derive <origin>/proxyapi/balance from the provider's baseURL.",
+        "type": "string",
+        "default": "",
+        "placeholder": "https://api.proxyapi.ru/proxyapi/balance"
+      }
+    ]
+  }
+}
