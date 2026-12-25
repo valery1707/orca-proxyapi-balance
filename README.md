@@ -1,6 +1,7 @@
 # ProxyAPI Balance for Orca
 
 [![CI](https://github.com/valery1707/orca-proxyapi-balance/actions/workflows/ci.yml/badge.svg?branch=main)](https://github.com/valery1707/orca-proxyapi-balance/actions/workflows/ci.yml)
+[![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
 Плагин для [Orca](https://orca.dev), который показывает текущий баланс [ProxyAPI](https://proxyapi.ru) в нижней статусной панели.
 
