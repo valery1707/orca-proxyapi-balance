@@ -1,4 +1,4 @@
-import type { Disposable, OrcaWorkerApi } from 'orca/worker'
+import type { Disposable, JsonValue, OrcaWorkerApi } from 'orca/worker'
 import {
   formatClockTime,
   formatRub,
@@ -7,6 +7,7 @@ import {
   type StatusPresentation,
   type StatusTone
 } from './format'
+import { appendSample, HISTORY_KEY, parseHistory, sampleFromSnapshot } from './history'
 import { resolveOpenCodeProviderConfig } from './opencode-config'
 import { fetchBalance, type BalanceSnapshot } from './proxyapi'
 import { parseSettings, refreshIntervalMs, type BalanceSettings } from './settings'
@@ -50,7 +51,9 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
   let currentRefresh: Promise<RefreshResult> | undefined
   let lastSnapshot: BalanceSnapshot | null = null
   let lastLoggedError = ''
+  let lastLoggedStorageError = ''
   let lastSent: StatusPresentation | undefined
+  let historyQueue: Promise<void> = Promise.resolve()
 
   async function updateStatus(presentation: StatusPresentation): Promise<void> {
     if (disposed) return
@@ -81,6 +84,31 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
     if (message === lastLoggedError) return
     lastLoggedError = message
     orca.log(`ProxyAPI balance error: ${message}`)
+  }
+
+  function logStorageErrorOnce(message: string): void {
+    if (message === lastLoggedStorageError) return
+    lastLoggedStorageError = message
+    orca.log(message)
+  }
+
+  function recordHistory(snapshot: BalanceSnapshot): Promise<void> {
+    const run = async (): Promise<void> => {
+      if (disposed) return
+      try {
+        const stored = await orca.storage.get(HISTORY_KEY)
+        if (disposed) return
+        const current = parseHistory(stored)
+        const next = appendSample(current, sampleFromSnapshot(snapshot))
+        if (next === current) return
+        await orca.storage.set(HISTORY_KEY, next as unknown as JsonValue)
+      } catch (error) {
+        logStorageErrorOnce(`history update failed: ${describeError(error)}`)
+      }
+    }
+    const queued = historyQueue.then(run, run)
+    historyQueue = queued
+    return queued
   }
 
   function clearTimer(): void {
@@ -161,6 +189,12 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
       }
 
       if (disposed || myGeneration !== generation) return { status: 'superseded' }
+
+      if (result.status === 'ok') {
+        await recordHistory(result.snapshot)
+        if (disposed || myGeneration !== generation) return { status: 'superseded' }
+      }
+
       scheduleNext(result.settings, myGeneration)
       return result
     } finally {

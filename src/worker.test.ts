@@ -1,10 +1,15 @@
 import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
-import { assert, mockHost, mountWorker, test, type MockHost } from 'orca/testing'
+import { assert, hostError, mockHost, mountWorker, test, type MockHost } from 'orca/testing'
 import * as worker from './worker'
 
 type FetchCall = { url: string; init?: RequestInit }
+
+type StoredHistory = {
+  version: number
+  samples: Array<{ at: number; balance: number; budget?: { limit: number; used: number } }>
+}
 
 type StatusBarUpdate = {
   id: string
@@ -125,6 +130,12 @@ function lastStatus(host: MockHost): StatusBarUpdate {
   const updates = statusUpdates(host)
   assert.ok(updates.length > 0, 'expected at least one statusBar.update call')
   return updates[updates.length - 1]
+}
+
+function storedHistory(host: MockHost): StoredHistory | undefined {
+  const value = host.data().storage.history
+  if (typeof value !== 'object' || value === null) return undefined
+  return value as unknown as StoredHistory
 }
 
 test('shows the current balance in the status bar and reports it from the refresh command', async () => {
@@ -255,6 +266,11 @@ test('keeps the last known balance in the tooltip when a later refresh fails', a
         const mounted = await mountWorker(worker, { host })
         try {
           await waitForStatus(host, (item) => item.text === 'ProxyAPI: 42,50 ₽')
+          await waitFor(
+            () => storedHistory(host)?.samples.length === 1,
+            3000,
+            'the first history sample'
+          )
           mode = 'unauthorized'
 
           const result = await mounted.command(worker.REFRESH_COMMAND)
@@ -269,6 +285,7 @@ test('keeps the last known balance in the tooltip when a later refresh fails', a
             assert.ok(!line.includes('sk-secret'), 'the API key must not leak into UI or logs')
           }
           assert.equal(calls.length, 2)
+          assert.equal(storedHistory(host)?.samples.length, 1)
           assert.deepEqual(mounted.refusals, [])
         } finally {
           await mounted.deactivate()
@@ -365,6 +382,138 @@ test('deactivate aborts an in-flight request and stops updating the status bar',
       assert.deepEqual(mounted.logs, [])
       assert.deepEqual(mounted.refusals, [])
     })
+  })
+})
+
+test('stores each successful reading in history storage', async () => {
+  await withTempConfig(openCodeConfig('sk-test'), async (file) => {
+    let balance = 10
+    await withFetch(
+      () => jsonResponse({ balance, budget: { limit: 100, used: 90 } }),
+      async () => {
+        const host = mockHost({ settings: settingsFor(file) })
+        const mounted = await mountWorker(worker, { host })
+        try {
+          await waitFor(
+            () => storedHistory(host)?.samples.length === 1,
+            3000,
+            'the first history sample'
+          )
+          balance = 20
+          await delay(5)
+          await mounted.command(worker.REFRESH_COMMAND)
+
+          const history = storedHistory(host)
+          assert.ok(history, 'expected stored history')
+          assert.equal(history.version, 1)
+          assert.equal(history.samples.length, 2)
+          assert.equal(history.samples[0].balance, 10)
+          assert.equal(history.samples[1].balance, 20)
+          assert.ok(history.samples[1].at >= history.samples[0].at)
+          assert.deepEqual(history.samples[0].budget, { limit: 100, used: 90 })
+          assert.deepEqual(history.samples[1].budget, { limit: 100, used: 90 })
+          assert.deepEqual(mounted.refusals, [])
+        } finally {
+          await mounted.deactivate()
+        }
+      }
+    )
+  })
+})
+
+test('appends new readings to history already stored', async () => {
+  await withTempConfig(openCodeConfig('sk-test'), async (file) => {
+    const earlier = Date.now() - 60_000
+    await withFetch(
+      () => jsonResponse({ balance: 20 }),
+      async () => {
+        const host = mockHost({
+          settings: settingsFor(file),
+          storage: { history: { version: 1, samples: [{ at: earlier, balance: 42 }] } }
+        })
+        const mounted = await mountWorker(worker, { host })
+        try {
+          await waitFor(
+            () => storedHistory(host)?.samples.length === 2,
+            3000,
+            'the appended history sample'
+          )
+          const history = storedHistory(host)
+          assert.ok(history)
+          assert.equal(history.samples[0].at, earlier)
+          assert.equal(history.samples[0].balance, 42)
+          assert.equal(history.samples[1].balance, 20)
+          assert.ok(history.samples[1].at > earlier)
+          assert.deepEqual(mounted.refusals, [])
+        } finally {
+          await mounted.deactivate()
+        }
+      }
+    )
+  })
+})
+
+test('replaces malformed history with a fresh one', async () => {
+  await withTempConfig(openCodeConfig('sk-test'), async (file) => {
+    await withFetch(
+      () => jsonResponse({ balance: 7.5 }),
+      async () => {
+        const host = mockHost({
+          settings: settingsFor(file),
+          storage: { history: 'garbage' }
+        })
+        const mounted = await mountWorker(worker, { host })
+        try {
+          await waitFor(
+            () => storedHistory(host)?.samples.length === 1,
+            3000,
+            'the fresh history sample'
+          )
+          const history = storedHistory(host)
+          assert.ok(history)
+          assert.equal(history.version, 1)
+          assert.equal(history.samples[0].balance, 7.5)
+          assert.deepEqual(mounted.refusals, [])
+        } finally {
+          await mounted.deactivate()
+        }
+      }
+    )
+  })
+})
+
+test('logs history storage failures without breaking the status bar', async () => {
+  await withTempConfig(openCodeConfig('sk-test'), async (file) => {
+    await withFetch(
+      () => jsonResponse({ balance: 150 }),
+      async () => {
+        const host = mockHost({ settings: settingsFor(file) })
+        host.respond('storage.get', () => {
+          throw hostError('action_failed', 'storage unavailable')
+        })
+        const mounted = await mountWorker(worker, { host })
+        try {
+          const update = await waitForStatus(host, (item) => item.text === 'ProxyAPI: 150,00 ₽')
+          assert.equal(update.tone, 'success')
+          await waitFor(
+            () => mounted.logs.some((line) => line.includes('history update failed')),
+            2000,
+            'the history failure log'
+          )
+          assert.ok(mounted.logs.some((line) => line.includes('storage unavailable')))
+
+          const result = await mounted.command(worker.REFRESH_COMMAND)
+          assert.match(String(result), /150,00 ₽/)
+          assert.equal(
+            mounted.logs.filter((line) => line.includes('history update failed')).length,
+            1
+          )
+          assert.deepEqual(mounted.refusals, [])
+        } finally {
+          await mounted.deactivate()
+        }
+      }
+    )
   })
 })
 
