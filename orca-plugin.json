@@ -12,6 +12,24 @@
   "repository": "https://github.com/valery1707/orca-proxyapi-balance",
   "homepage": "https://github.com/valery1707/orca-proxyapi-balance",
   "license": "MIT",
+  "cover": {
+    "path": "assets/cover.png",
+    "alt": "ProxyAPI Balance plugin for Orca: a real Orca window in dark theme with the ProxyAPI balance in the status bar, plus zoomed light and dark status bar strips."
+  },
+  "screenshots": [
+    {
+      "path": "assets/screenshot-light.png",
+      "alt": "Orca in light theme with the ProxyAPI balance shown in the bottom-right status bar.",
+      "caption": "ProxyAPI balance in the light theme status bar",
+      "theme": "light"
+    },
+    {
+      "path": "assets/screenshot-dark.png",
+      "alt": "Orca in dark theme with the ProxyAPI balance shown in the bottom-right status bar.",
+      "caption": "ProxyAPI balance in the dark theme status bar",
+      "theme": "dark"
+    }
+  ],
   "engines": {
     "orca": ">=1.4.300"
   },
