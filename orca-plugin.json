@@ -4,7 +4,7 @@
   "id": "llm-balance",
   "name": "LLM Balance",
   "version": "0.1.0",
-  "description": "Multi-provider LLM balance plugin for Orca: ProxyAPI and RouterAI in the status bar, a sidebar panel and exact decimal history in SQLite.",
+  "description": "Track balances of multiple LLM providers (ProxyAPI, RouterAI and custom sources from your OpenCode config) in up to 8 status bar slots and a sidebar panel, with exact decimal SQLite history and CSV export.",
   "author": {
     "name": "Valeriy Vyrva",
     "url": "https://github.com/valery1707"
@@ -14,19 +14,19 @@
   "license": "MIT",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "LLM Balance plugin for Orca: balances of LLM providers (ProxyAPI, RouterAI) in the Orca status bar, plus a sidebar balance panel."
+    "alt": "LLM Balance cover: status bar slots for ProxyAPI, RouterAI and Corp, plus Overview cards and SQLite History table."
   },
   "screenshots": [
     {
       "path": "assets/screenshot-light.png",
-      "alt": "Orca in light theme with LLM provider balances shown in the bottom-right status bar.",
-      "caption": "LLM balances in the light theme status bar",
+      "alt": "Light theme: ProxyAPI, RouterAI and Corp balance slots in the status bar and Overview cards with budgets and spend.",
+      "caption": "Light theme: multiple provider balances in the status bar and the Overview tab",
       "theme": "light"
     },
     {
       "path": "assets/screenshot-dark.png",
-      "alt": "Orca in dark theme with LLM provider balances shown in the bottom-right status bar.",
-      "caption": "LLM balances in the dark theme status bar",
+      "alt": "Dark theme: History tab with balance, spend and budget table from SQLite, plus CSV export and status bar slots.",
+      "caption": "Dark theme: exact SQLite history with filters, spend per interval and CSV export",
       "theme": "dark"
     }
   ],
