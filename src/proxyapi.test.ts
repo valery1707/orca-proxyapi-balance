@@ -1,11 +1,16 @@
 import { assert, test } from 'orca/testing'
-import { deriveBalanceUrl, fetchBalance, ProxyApiError } from './proxyapi'
+import {
+  deriveBalanceUrl,
+  fetchBalance,
+  ProxyApiError,
+  proxyApiAdapter
+} from './proxyapi'
 
-function jsonResponse(body: unknown, status = 200): Response {
-  return new Response(JSON.stringify(body), {
-    status,
-    headers: { 'content-type': 'application/json' }
-  })
+const API_KEY = 'sk-super-secret-key-12345'
+const BASE_URL = 'https://api.proxyapi.ru/v1'
+
+function jsonResponse(body: string, status = 200): Response {
+  return new Response(body, { status, headers: { 'content-type': 'application/json' } })
 }
 
 async function expectProxyApiError(
@@ -24,156 +29,181 @@ async function expectProxyApiError(
   }
 }
 
-test('derives the balance URL from baseURL and supports an override', () => {
+test('derives the balance URL from baseURL origin and supports http(s) override', () => {
+  assert.equal(deriveBalanceUrl('https://api.proxyapi.ru/v1'), 'https://api.proxyapi.ru/proxyapi/balance')
+  assert.equal(deriveBalanceUrl('http://localhost:8080/openai/v1/'), 'http://localhost:8080/proxyapi/balance')
   assert.equal(
-    deriveBalanceUrl('https://api.proxyapi.ru/v1'),
-    'https://api.proxyapi.ru/proxyapi/balance'
+    deriveBalanceUrl(BASE_URL, '  https://gateway.example.com/custom/balance  '),
+    'https://gateway.example.com/custom/balance'
   )
-  assert.equal(
-    deriveBalanceUrl('https://gateway.example.test/openai/v1', 'https://gateway.example.test/custom/balance'),
-    'https://gateway.example.test/custom/balance'
+  assert.equal(proxyApiAdapter.id, 'proxyapi')
+  assert.ok(proxyApiAdapter.matchesProvider('ProxyAPI'))
+  assert.ok(proxyApiAdapter.matchesProvider('corp-proxy', 'https://api.proxyapi.ru/v1'))
+  assert.ok(!proxyApiAdapter.matchesProvider('openai', 'https://api.openai.com/v1'))
+})
+
+test('rejects non-http URLs and non-http baseURL', async () => {
+  await expectProxyApiError(
+    () => fetchBalance({ baseURL: BASE_URL, apiKey: API_KEY, balanceUrl: 'ftp://example.com/balance' }),
+    'config'
   )
-  assert.throws(
-    () => deriveBalanceUrl('not a url'),
-    (error: unknown) => error instanceof ProxyApiError && error.code === 'config'
+  await expectProxyApiError(
+    () => fetchBalance({ baseURL: 'not a url', apiKey: API_KEY }),
+    'config'
   )
 })
 
-test('requests the balance with the bearer token and parses the budget', async () => {
-  let seenUrl = ''
-  let seenInit: RequestInit | undefined
-
-  const snapshot = await fetchBalance({
-    baseURL: 'https://api.proxyapi.ru/v1',
-    apiKey: 'secret-key',
-    now: () => 1_700_000_000_000,
-    fetchImpl: async (url, init) => {
-      seenUrl = url
-      seenInit = init
-      return jsonResponse({ balance: 37.66, budget: { limit: 50, used: 12.34 } })
-    }
+test('reads exact decimal balance and budget without float rounding loss', async () => {
+  let calledUrl = ''
+  let authHeader = ''
+  const result = await fetchBalance({
+    baseURL: BASE_URL,
+    apiKey: API_KEY,
+    fetchImpl: async (input, init) => {
+      calledUrl = String(input)
+      authHeader = String((init?.headers as Record<string, string> | undefined)?.Authorization ?? '')
+      return jsonResponse(
+        '{"balance": 287.98776037880001, "budget": {"limit": 1000.0000000000000001, "used": 712.01223962119999}}'
+      )
+    },
+    now: () => 123_456
   })
-
-  assert.equal(seenUrl, 'https://api.proxyapi.ru/proxyapi/balance')
-  assert.equal(seenInit?.method, 'GET')
-  const headers = new Headers(seenInit?.headers)
-  assert.equal(headers.get('authorization'), 'Bearer secret-key')
-  assert.equal(headers.get('accept'), 'application/json')
-  assert.deepEqual(snapshot, {
-    balance: 37.66,
-    budget: { limit: 50, used: 12.34 },
-    fetchedAt: 1_700_000_000_000,
-    sourceUrl: 'https://api.proxyapi.ru/proxyapi/balance'
-  })
+  assert.equal(calledUrl, 'https://api.proxyapi.ru/proxyapi/balance')
+  assert.equal(authHeader, `Bearer ${API_KEY}`)
+  assert.equal(result.balance, '287.98776037880001')
+  assert.equal(result.currency, 'RUB')
+  assert.deepEqual(result.budget, { limit: '1000.0000000000000001', used: '712.01223962119999' })
+  assert.equal(result.fetchedAt, 123_456)
+  assert.equal(result.sourceUrl, 'https://api.proxyapi.ru/proxyapi/balance')
 })
 
-test('uses an explicit balance URL override', async () => {
-  let seenUrl = ''
-  await fetchBalance({
-    baseURL: 'https://api.proxyapi.ru/v1',
-    balanceUrl: 'https://proxy.example.test/balance',
-    apiKey: 'secret-key',
-    fetchImpl: async (url) => {
-      seenUrl = url
-      return jsonResponse({ balance: 1 })
-    }
+test('accepts numeric string balance and null/missing budget, rejects malformed fields', async () => {
+  const stringBalance = await fetchBalance({
+    baseURL: BASE_URL,
+    apiKey: API_KEY,
+    fetchImpl: async () => jsonResponse('{"balance": "1234.567890123456789", "budget": null}')
   })
-  assert.equal(seenUrl, 'https://proxy.example.test/balance')
-})
+  assert.equal(stringBalance.balance, '1234.567890123456789')
+  assert.equal(stringBalance.budget, undefined)
 
-test('maps HTTP errors to clear messages', async () => {
-  const options = {
-    baseURL: 'https://api.proxyapi.ru/v1',
-    apiKey: 'secret-key'
+  const noBudget = await fetchBalance({
+    baseURL: BASE_URL,
+    apiKey: API_KEY,
+    fetchImpl: async () => jsonResponse('{"balance": 10}')
+  })
+  assert.equal(noBudget.balance, '10')
+
+  for (const bad of [
+    'not json',
+    '[1,2]',
+    '{"budget":{"limit":1,"used":0}}',
+    '{"balance":"abc"}',
+    '{"balance":100,"budget":{"limit":"oops","used":1}}',
+    '{"balance":100,"budget":"bad"}'
+  ]) {
+    await expectProxyApiError(
+      () => fetchBalance({ baseURL: BASE_URL, apiKey: API_KEY, fetchImpl: async () => jsonResponse(bad) }),
+      'invalid_response'
+    )
   }
+})
 
-  await expectProxyApiError(
-    () => fetchBalance({ ...options, fetchImpl: async () => jsonResponse({}, 401) }),
-    'auth',
-    /HTTP 401/
-  )
-  await expectProxyApiError(
-    () => fetchBalance({ ...options, fetchImpl: async () => jsonResponse({}, 403) }),
-    'auth',
-    /Запрос баланса/
-  )
-  await expectProxyApiError(
-    () => fetchBalance({ ...options, fetchImpl: async () => jsonResponse({}, 429) }),
-    'rate_limited',
-    /HTTP 429/
-  )
+test('maps HTTP errors and scrubs API key from server details', async () => {
+  const cases: Array<[number, ProxyApiError['code']]> = [
+    [401, 'auth'],
+    [403, 'auth'],
+    [429, 'rate_limited'],
+    [500, 'http']
+  ]
+  for (const [status, code] of cases) {
+    const err = await expectProxyApiError(
+      () =>
+        fetchBalance({
+          baseURL: BASE_URL,
+          apiKey: API_KEY,
+          fetchImpl: async () =>
+            jsonResponse(`{"error":{"message":"Rejected token ${API_KEY}, please rotate"}}`, status)
+        }),
+      code,
+      new RegExp(String(status))
+    )
+    assert.ok(!err.message.includes(API_KEY), `key leaked in message: ${err.message}`)
+    assert.ok(err.message.includes('***'))
+  }
+})
+
+test('classifies network failures, timeouts and external aborts without leaking key', async () => {
   await expectProxyApiError(
     () =>
       fetchBalance({
-        ...options,
-        fetchImpl: async () => jsonResponse({ error: { message: 'upstream failed' } }, 502)
-      }),
-    'http',
-    /HTTP 502: upstream failed/
-  )
-})
-
-test('rejects malformed responses', async () => {
-  const options = {
-    baseURL: 'https://api.proxyapi.ru/v1',
-    apiKey: 'secret-key'
-  }
-
-  await expectProxyApiError(
-    () => fetchBalance({ ...options, fetchImpl: async () => new Response('not json', { status: 200 }) }),
-    'invalid_response'
-  )
-  await expectProxyApiError(
-    () => fetchBalance({ ...options, fetchImpl: async () => jsonResponse({ balance: '12' }) }),
-    'invalid_response'
-  )
-  await expectProxyApiError(
-    () =>
-      fetchBalance({
-        ...options,
-        fetchImpl: async () => jsonResponse({ balance: 1, budget: { limit: 10 } })
-      }),
-    'invalid_response'
-  )
-})
-
-test('maps network failures, timeouts and cancellation', async () => {
-  const options = {
-    baseURL: 'https://api.proxyapi.ru/v1',
-    apiKey: 'secret-key'
-  }
-
-  await expectProxyApiError(
-    () =>
-      fetchBalance({
-        ...options,
+        baseURL: BASE_URL,
+        apiKey: API_KEY,
         fetchImpl: async () => {
-          throw new TypeError('fetch failed')
+          throw new Error(`connect ECONNREFUSED while using ${API_KEY}`)
         }
       }),
     'network',
-    /fetch failed/
+    /\*\*\*/
   )
 
-  const hangingFetch = (_url: string, init?: RequestInit): Promise<Response> =>
-    new Promise((_resolve, reject) => {
-      const signal = init?.signal
-      if (signal?.aborted) {
-        reject(new Error('aborted'))
-        return
-      }
-      signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
-    })
-
   await expectProxyApiError(
-    () => fetchBalance({ ...options, timeoutMs: 20, fetchImpl: hangingFetch }),
+    () =>
+      fetchBalance({
+        baseURL: BASE_URL,
+        apiKey: API_KEY,
+        timeoutMs: 20,
+        fetchImpl: (_url, init) =>
+          new Promise<Response>((_resolve, reject) => {
+            init?.signal?.addEventListener('abort', () => reject(new Error('aborted')), { once: true })
+          })
+      }),
     'timeout'
   )
 
   const controller = new AbortController()
   controller.abort()
   await expectProxyApiError(
-    () => fetchBalance({ ...options, signal: controller.signal, fetchImpl: hangingFetch }),
+    () =>
+      fetchBalance({
+        baseURL: BASE_URL,
+        apiKey: API_KEY,
+        signal: controller.signal,
+        fetchImpl: async () => jsonResponse('{"balance":1}')
+      }),
     'aborted'
+  )
+})
+
+test('computes spend from budget.used delta with balance-drop fallback', () => {
+  const spend = proxyApiAdapter.computeSpend.bind(proxyApiAdapter)
+  assert.equal(
+    spend(
+      { balance: '900', currency: 'RUB', budgetLimit: '1000', budgetUsed: '100.0000000000000001' },
+      { balance: '880', currency: 'RUB', budgetLimit: '1000', budgetUsed: '110.0000000000000003' }
+    ),
+    '10.0000000000000002'
+  )
+  // Budget reset (used went down) -> balance drop.
+  assert.equal(
+    spend(
+      { balance: '500', currency: 'RUB', budgetLimit: '1000', budgetUsed: '990' },
+      { balance: '480', currency: 'RUB', budgetLimit: '1000', budgetUsed: '0' }
+    ),
+    '20'
+  )
+  // Top-up without budget -> zero spend, never negative.
+  assert.equal(
+    spend(
+      { balance: '100', currency: 'RUB', budgetLimit: null, budgetUsed: null },
+      { balance: '250', currency: 'RUB', budgetLimit: null, budgetUsed: null }
+    ),
+    '0'
+  )
+  assert.equal(
+    spend(
+      { balance: '100', currency: 'RUB', budgetLimit: null, budgetUsed: null },
+      { balance: '90', currency: 'USD', budgetLimit: null, budgetUsed: null }
+    ),
+    null
   )
 })

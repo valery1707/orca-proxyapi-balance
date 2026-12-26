@@ -1,8 +1,8 @@
 {
-  "name": "orca-proxyapi-balance",
+  "name": "orca-llm-balance",
   "version": "0.1.0",
   "private": true,
-  "description": "Orca plugin that shows the current ProxyAPI balance in the status bar",
+  "description": "Orca plugin that shows LLM provider balances (ProxyAPI, RouterAI) in the status bar, a sidebar panel and SQLite history",
   "license": "MIT",
   "scripts": {
     "typecheck": "tsc -p ."

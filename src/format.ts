@@ -1,5 +1,10 @@
-import type { BalanceBudget, BalanceSnapshot } from './proxyapi'
-import type { BalanceSettings } from './settings'
+import {
+  compareDecimal,
+  formatAmount,
+  parseDecimal,
+  RUB_FORMATTING,
+  type AmountFormatting
+} from './money'
 
 export type StatusTone = 'neutral' | 'success' | 'warning' | 'danger'
 
@@ -9,23 +14,30 @@ export type StatusPresentation = {
   tooltip: string
 }
 
+export type BudgetAmounts = {
+  limit: string
+  used: string
+}
+
 /** Orca's limits for `statusBar.update`. */
 export const MAX_STATUS_TEXT = 64
 export const MAX_TOOLTIP = 256
+
+export function formatAmountText(value: string, formatting: AmountFormatting = RUB_FORMATTING): string {
+  return formatAmount(value, formatting)
+}
 
 /**
  * Formats an amount as Russian rubles with two decimals, a comma separator and
  * space-grouped thousands: `1 234,56 ₽`.
  */
-export function formatRub(amount: number): string {
-  if (!Number.isFinite(amount)) return '—'
-  const rounded = Math.round(amount * 100) / 100
-  if (!Number.isFinite(rounded)) return '—'
-  const negative = rounded < 0
-  const fixed = Math.abs(rounded).toFixed(2)
-  const [integerPart, fractionPart] = fixed.split('.')
-  const grouped = integerPart.replace(/\B(?=(\d{3})+(?!\d))/g, ' ')
-  return `${negative ? '-' : ''}${grouped},${fractionPart} ₽`
+export function formatRub(amount: string | number): string {
+  if (typeof amount === 'number' && !Number.isFinite(amount)) return '—'
+  try {
+    return formatAmount(typeof amount === 'number' ? String(amount) : amount, RUB_FORMATTING)
+  } catch {
+    return '—'
+  }
 }
 
 /** Local wall-clock time as `HH:MM:SS`. */
@@ -42,8 +54,11 @@ export function formatDateTime(timestampMs: number): string {
   return `${pad2(date.getDate())}.${pad2(date.getMonth() + 1)}.${date.getFullYear()} ${formatClockTime(timestampMs)}`
 }
 
-export function formatBudget(budget: BalanceBudget): string {
-  return `${formatRub(budget.used)} / ${formatRub(budget.limit)}`
+export function formatBudget(
+  budget: BudgetAmounts,
+  formatting: AmountFormatting = RUB_FORMATTING
+): string {
+  return `${formatAmount(budget.used, formatting)} / ${formatAmount(budget.limit, formatting)}`
 }
 
 export function truncateText(text: string, maxLength: number): string {
@@ -53,45 +68,101 @@ export function truncateText(text: string, maxLength: number): string {
   return `${text.slice(0, maxLength - 1)}…`
 }
 
-export function toneForBalance(balance: number, lowBalanceThreshold: number): StatusTone {
-  if (balance <= 0) return 'danger'
-  if (lowBalanceThreshold > 0 && balance <= lowBalanceThreshold) return 'warning'
-  return 'success'
+export function toneForBalance(
+  balance: string | number,
+  lowBalanceThreshold: number
+): StatusTone {
+  try {
+    const value = parseDecimal(typeof balance === 'number' ? String(balance) : balance)
+    if (compareDecimal(value, '0') <= 0) return 'danger'
+    if (lowBalanceThreshold > 0 && compareDecimal(value, String(lowBalanceThreshold)) <= 0) {
+      return 'warning'
+    }
+    return 'success'
+  } catch {
+    return 'neutral'
+  }
+}
+
+export function statusBadgeText(tone: StatusTone): string {
+  switch (tone) {
+    case 'success':
+      return 'Норма'
+    case 'warning':
+      return 'Низкий баланс'
+    case 'danger':
+      return 'Внимание'
+    default:
+      return 'Баланс'
+  }
 }
 
 export function presentBalance(
-  snapshot: BalanceSnapshot,
-  settings: Pick<BalanceSettings, 'lowBalanceThreshold'>
+  snapshot: {
+    balance: string
+    budget?: BudgetAmounts
+    fetchedAt: number
+    sourceUrl: string
+  },
+  settings: Pick<BalanceSettingsLike, 'lowBalanceThreshold'>,
+  label = 'ProxyAPI',
+  formatting: AmountFormatting = RUB_FORMATTING,
+  title = label,
+  extraTooltipLines: readonly string[] = []
 ): StatusPresentation {
-  const amount = formatRub(snapshot.balance)
-  const lines = [`ProxyAPI: ${amount}`]
+  const amount = formatAmount(snapshot.balance, formatting)
+  const lines = [`${title}: ${amount}`]
   if (snapshot.budget) {
-    lines.push(`Бюджет: ${formatBudget(snapshot.budget)}`)
+    lines.push(`Бюджет: ${formatBudget(snapshot.budget, formatting)}`)
+  }
+  for (const extra of extraTooltipLines) {
+    lines.push(extra)
   }
   lines.push(`Обновлено: ${formatDateTime(snapshot.fetchedAt)}`)
   lines.push(`Источник: ${snapshot.sourceUrl}`)
 
   return {
-    text: truncateText(`ProxyAPI: ${amount}`, MAX_STATUS_TEXT),
+    text: truncateText(`${label}: ${amount}`, MAX_STATUS_TEXT),
     tone: toneForBalance(snapshot.balance, settings.lowBalanceThreshold),
     tooltip: truncateText(lines.join('\n'), MAX_TOOLTIP)
   }
 }
 
+export type BalanceSettingsLike = {
+  lowBalanceThreshold: number
+}
+
 export function presentError(
   message: string,
-  lastSnapshot?: BalanceSnapshot | null
+  lastSnapshot?: { balance: string; fetchedAt: number } | null,
+  label = 'ProxyAPI',
+  formatting: AmountFormatting = RUB_FORMATTING,
+  title = label
 ): StatusPresentation {
-  const lines = ['Не удалось получить баланс ProxyAPI.', message]
+  const compactMessage = truncateText(message.replace(/\s+/g, ' ').trim(), 120)
+  const lines = [`Не удалось получить баланс (${title}).`, compactMessage || 'Неизвестная ошибка']
   if (lastSnapshot) {
     lines.push(
-      `Последний известный баланс: ${formatRub(lastSnapshot.balance)} (${formatDateTime(lastSnapshot.fetchedAt)})`
+      `Последний известный баланс: ${formatAmount(lastSnapshot.balance, formatting)} (${formatDateTime(lastSnapshot.fetchedAt)})`
     )
   }
 
   return {
-    text: 'ProxyAPI: ошибка',
+    text: truncateText(`${label}: ошибка`, MAX_STATUS_TEXT),
     tone: 'danger',
+    tooltip: truncateText(lines.join('\n'), MAX_TOOLTIP)
+  }
+}
+
+export function presentNoSources(details: readonly string[] = []): StatusPresentation {
+  const lines = [
+    'LLM Balance: источники не найдены.',
+    ...details,
+    'Проверьте провайдеров в конфиге OpenCode или список «Sources» в настройках плагина. Клик — обновить.'
+  ]
+  return {
+    text: 'LLM: нет источников',
+    tone: 'neutral',
     tooltip: truncateText(lines.join('\n'), MAX_TOOLTIP)
   }
 }
