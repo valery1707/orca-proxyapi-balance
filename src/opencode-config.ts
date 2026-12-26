@@ -45,6 +45,17 @@ type SubstituteContext = {
   configDir: string
   env: Record<string, string | undefined>
   homeDir: string
+  fileCache?: Map<string, Promise<string | null>>
+}
+
+export type LoadedOpenCodeConfig = {
+  configPath: string
+  configDir: string
+  /** Raw provider objects under `providers` (empty object when absent). */
+  providers: Record<string, unknown>
+  env: Record<string, string | undefined>
+  homeDir: string
+  fileCache: Map<string, Promise<string | null>>
 }
 
 type SubstituteResult = {
@@ -55,12 +66,11 @@ type SubstituteResult = {
 const CONFIG_FILENAMES = ['opencode.jsonc', 'opencode.json'] as const
 const SUBSTITUTION_RE = /\{file:((?:\{env:[^}]+\}|[^}])+)\}|\{env:([^}]+)\}/g
 
-export async function resolveOpenCodeProviderConfig(
+export async function loadOpenCodeConfig(
   options: ResolveOpenCodeConfigOptions = {}
-): Promise<ResolvedOpenCodeProvider> {
+): Promise<LoadedOpenCodeConfig> {
   const env = options.env ?? process.env
   const homeDir = options.homeDir ?? resolveHomeDir(env)
-  const providerId = options.providerId?.trim() || 'proxyapi'
   const configPath = await findConfigFile(options.configPath, env, homeDir)
   const configDir = dirname(configPath)
   const text = await readConfigText(configPath)
@@ -80,21 +90,38 @@ export async function resolveOpenCodeProviderConfig(
     throw new OpenCodeConfigError('config_invalid', `Конфиг ${configPath} должен быть JSON-объектом.`)
   }
 
-  const providers = asRecord(rootRecord.providers)
-  const provider = providers ? asRecord(providers[providerId]) : undefined
+  return {
+    configPath,
+    configDir,
+    providers: asRecord(rootRecord.providers) ?? {},
+    env,
+    homeDir,
+    fileCache: new Map()
+  }
+}
+
+export async function resolveOpenCodeProviderConfig(
+  options: ResolveOpenCodeConfigOptions = {}
+): Promise<ResolvedOpenCodeProvider> {
+  const loaded = await loadOpenCodeConfig(options)
+  const providerId = options.providerId?.trim() || 'proxyapi'
+  return resolveOpenCodeProviderFromLoaded(loaded, providerId)
+}
+
+/** Resolves only `settings.baseURL` (useful for adapter matching before checking keys). */
+export async function resolveOpenCodeBaseUrl(
+  loaded: LoadedOpenCodeConfig,
+  providerId: string
+): Promise<string> {
+  const provider = asRecord(loaded.providers[providerId])
   if (!provider) {
     throw new OpenCodeConfigError(
       'provider_not_found',
       `В конфиге OpenCode нет провайдера «${providerId}» (providers.${providerId}).`
     )
   }
-
-  // V2 stores connection fields under `settings`; fall back to the legacy `options` shape.
-  const settings = {
-    ...(asRecord(provider.options) ?? {}),
-    ...(asRecord(provider.settings) ?? {})
-  }
-  const context: SubstituteContext = { configDir, env, homeDir }
+  const settings = mergedProviderSettings(provider)
+  const context = substituteContext(loaded)
 
   const baseURLRaw = settings.baseURL
   if (typeof baseURLRaw !== 'string' || baseURLRaw.trim() === '') {
@@ -103,7 +130,7 @@ export async function resolveOpenCodeProviderConfig(
       `У провайдера «${providerId}» не задан settings.baseURL.`
     )
   }
-  const baseURLSubstituted = await substituteConfigValue(baseURLRaw, context)
+  const baseURLSubstituted = await substituteConfigValue(baseURLRaw, context, loaded.fileCache)
   const baseURL = baseURLSubstituted.value.trim()
   if (baseURL === '') {
     throw new OpenCodeConfigError(
@@ -117,12 +144,30 @@ export async function resolveOpenCodeProviderConfig(
       `Некорректный settings.baseURL у провайдера «${providerId}»: ${baseURL}`
     )
   }
+  return baseURL
+}
+
+export async function resolveOpenCodeProviderFromLoaded(
+  loaded: LoadedOpenCodeConfig,
+  providerId: string
+): Promise<ResolvedOpenCodeProvider> {
+  const provider = asRecord(loaded.providers[providerId])
+  if (!provider) {
+    throw new OpenCodeConfigError(
+      'provider_not_found',
+      `В конфиге OpenCode нет провайдера «${providerId}» (providers.${providerId}).`
+    )
+  }
+
+  const baseURL = await resolveOpenCodeBaseUrl(loaded, providerId)
+  const settings = mergedProviderSettings(provider)
+  const context = substituteContext(loaded)
 
   let apiKey = ''
   let missing: string[] = []
   const apiKeyRaw = settings.apiKey
   if (typeof apiKeyRaw === 'string') {
-    const substituted = await substituteConfigValue(apiKeyRaw, context)
+    const substituted = await substituteConfigValue(apiKeyRaw, context, loaded.fileCache)
     apiKey = substituted.value.trim()
     missing = substituted.missing
   }
@@ -130,7 +175,7 @@ export async function resolveOpenCodeProviderConfig(
   if (apiKey === '' && Array.isArray(provider.env)) {
     for (const name of provider.env) {
       if (typeof name !== 'string' || name.trim() === '') continue
-      const value = env[name]
+      const value = loaded.env[name]
       if (typeof value === 'string' && value.trim() !== '') {
         apiKey = value.trim()
         missing = []
@@ -143,7 +188,35 @@ export async function resolveOpenCodeProviderConfig(
     throw new OpenCodeConfigError('api_key_missing', apiKeyMissingMessage(providerId, missing))
   }
 
-  return { configPath, configDir, providerId, baseURL, apiKey }
+  return { configPath: loaded.configPath, configDir: loaded.configDir, providerId, baseURL, apiKey }
+}
+
+export function providerDisplayTitle(provider: unknown, fallback: string): string {
+  const record = asRecord(provider)
+  if (record) {
+    for (const key of ['title', 'name']) {
+      const value = record[key]
+      if (typeof value === 'string' && value.trim() !== '') return value.trim()
+    }
+  }
+  return fallback
+}
+
+function mergedProviderSettings(provider: Record<string, unknown>): Record<string, unknown> {
+  // V2 stores connection fields under `settings`; fall back to the legacy `options` shape.
+  return {
+    ...(asRecord(provider.options) ?? {}),
+    ...(asRecord(provider.settings) ?? {})
+  }
+}
+
+function substituteContext(loaded: LoadedOpenCodeConfig): SubstituteContext {
+  return {
+    configDir: loaded.configDir,
+    env: loaded.env,
+    homeDir: loaded.homeDir,
+    fileCache: loaded.fileCache
+  }
 }
 
 export function resolveHomeDir(env: Record<string, string | undefined> = process.env): string {
@@ -166,7 +239,8 @@ export function expandHome(input: string, homeDir: string): string {
 
 export async function substituteConfigValue(
   input: string,
-  context: SubstituteContext
+  context: SubstituteContext,
+  fileCache?: Map<string, Promise<string | null>>
 ): Promise<SubstituteResult> {
   if (!input.includes('{env:') && !input.includes('{file:')) {
     return { value: input, missing: [] }
@@ -197,10 +271,15 @@ export async function substituteConfigValue(
         missing.add('file:')
       } else {
         const filePath = resolveFromConfigDir(fileExpression, context.configDir, context.homeDir)
-        try {
-          const content = await readFile(filePath, 'utf8')
+        let pending = (fileCache ?? context.fileCache)?.get(filePath)
+        if (!pending) {
+          pending = readFile(filePath, 'utf8').catch(() => null)
+          ;(fileCache ?? context.fileCache)?.set(filePath, pending)
+        }
+        const content = await pending
+        if (content !== null) {
           output += content.trim()
-        } catch {
+        } else {
           missing.add(`file:${fileExpression}`)
         }
       }
@@ -316,7 +395,7 @@ function apiKeyMissingMessage(providerId: string, missing: string[]): string {
     if (files.length > 0) {
       reasons.push(`не удалось прочитать файл ${files.join(', ')}`)
     }
-    return `Ключ ProxyAPI пуст: ${reasons.join('; ')}. Укажите ключ в файле через {file:~/.secrets/proxyapi-key} в opencode.json(c).`
+    return `Ключ провайдера «${providerId}» пуст: ${reasons.join('; ')}. Укажите ключ в файле через {file:~/.secrets/${providerId}-key} в opencode.json(c).`
   }
 
   return `У провайдера «${providerId}» не задан settings.apiKey (или переменные из providers.${providerId}.env).`
