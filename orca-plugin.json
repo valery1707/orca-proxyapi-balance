@@ -93,6 +93,15 @@
         "title": "LLM Balance: обновить балансы"
       }
     ],
+    "panels": [
+      {
+        "id": "llm-balance",
+        "title": "LLM Balance",
+        "icon": "bar-chart-3",
+        "entry": "src/panel.tsx",
+        "ui": "components"
+      }
+    ],
     "settings": [
       {
         "key": "configPath",
