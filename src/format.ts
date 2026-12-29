@@ -5,6 +5,7 @@ import {
   RUB_FORMATTING,
   type AmountFormatting
 } from './money'
+import type { SourceBalanceData } from './adapter'
 
 export type StatusTone = 'neutral' | 'success' | 'warning' | 'danger'
 
@@ -97,10 +98,19 @@ export function statusBadgeText(tone: StatusTone): string {
   }
 }
 
+export function formatRelativeTime(seconds: number | undefined): string {
+  if (seconds === undefined || seconds <= 0) return 'сейчас'
+  if (seconds < 60) return `${Math.round(seconds)}с`
+  if (seconds < 3600) return `${Math.round(seconds / 60)}м`
+  if (seconds < 86400) return `${Math.round(seconds / 3600)}ч`
+  return `${Math.round(seconds / 86400)}д`
+}
+
 export function presentBalance(
   snapshot: {
     balance: string
     budget?: BudgetAmounts
+    subscription?: SourceBalanceData['subscription']
     fetchedAt: number
     sourceUrl: string
   },
@@ -111,7 +121,29 @@ export function presentBalance(
   extraTooltipLines: readonly string[] = []
 ): StatusPresentation {
   const amount = formatAmount(snapshot.balance, formatting)
+
+  let mainText = `${label}: ${amount}`
+
   const lines = [`${title}: ${amount}`]
+
+  if (snapshot.subscription) {
+    const sub = snapshot.subscription
+    lines.push(`Подписка: ${sub.tier} (до ${formatDateTime(sub.expiresAt)})`)
+
+    const session = sub.quotas.session
+    if (session) {
+      const pct = session.limit !== '0' ? Math.round((Number(session.used) / Number(session.limit)) * 100) : 0
+      mainText += ` | ${pct}%`
+      lines.push(`3ч: ${pct}% (через ${formatRelativeTime(session.resetInSec)})`)
+    }
+
+    const week = sub.quotas.week
+    if (week) {
+      const pct = week.limit !== '0' ? Math.round((Number(week.used) / Number(week.limit)) * 100) : 0
+      lines.push(`нед: ${pct}% (через ${formatRelativeTime(week.resetInSec)})`)
+    }
+  }
+
   if (snapshot.budget) {
     lines.push(`Бюджет: ${formatBudget(snapshot.budget, formatting)}`)
   }
@@ -122,7 +154,7 @@ export function presentBalance(
   lines.push(`Источник: ${snapshot.sourceUrl}`)
 
   return {
-    text: truncateText(`${label}: ${amount}`, MAX_STATUS_TEXT),
+    text: truncateText(mainText, MAX_STATUS_TEXT),
     tone: toneForBalance(snapshot.balance, settings.lowBalanceThreshold),
     tooltip: truncateText(lines.join('\n'), MAX_TOOLTIP)
   }

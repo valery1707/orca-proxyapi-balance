@@ -290,6 +290,15 @@ export default function Panel() {
 
 function renderSourceCard(card: SourceCardView) {
   const items: KeyValueItem[] = []
+  if (card.subscription) {
+    const sub = card.subscription
+    items.push({ label: 'Подписка', value: `${sub.tier} (до ${sub.expiresAtText})` })
+    for (const quota of sub.quotas) {
+      const pct = Math.round(quota.percent)
+      const label = quota.id === 'session' ? 'Окно (3ч)' : quota.id === 'week' ? 'Окно (нед)' : `Лимит ${quota.id}`
+      items.push({ label, value: `${quota.used} / ${quota.limit} (${pct}%)` })
+    }
+  }
   if (card.budgetText) items.push({ label: 'Бюджет (исп. / лимит)', value: card.budgetText })
   items.push(
     { label: 'Расход за 1 ч', value: card.spend1hText ?? '—' },

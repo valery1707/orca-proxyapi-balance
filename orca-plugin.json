@@ -4,7 +4,7 @@
   "id": "llm-balance",
   "name": "LLM Balance",
   "version": "0.2.2",
-  "description": "Track balances of multiple LLM providers (ProxyAPI, RouterAI and custom sources from your OpenCode config) in up to 8 status bar slots and a sidebar panel, with exact decimal SQLite history and CSV export.",
+  "description": "Track balances of multiple LLM providers (ProxyAPI, RouterAI, NeuralDeep and custom sources from your OpenCode config) in up to 8 status bar slots and a sidebar panel, with exact decimal SQLite history and CSV export.",
   "author": {
     "name": "Valeriy Vyrva",
     "url": "https://github.com/valery1707"
@@ -114,7 +114,7 @@
       {
         "key": "sources",
         "title": "Balance sources",
-        "description": "Leave empty to auto-discover proxyapi and routerai providers (by key or baseURL host). Otherwise list one per line: providerId or adapter:providerId (adapters: proxyapi, routerai). Lines starting with # are comments.",
+        "description": "Leave empty to auto-discover proxyapi, routerai and neuraldeep providers (by key or baseURL host). Otherwise list one per line: providerId or adapter:providerId (adapters: proxyapi, routerai, neuraldeep). Lines starting with # are comments.",
         "type": "string",
         "default": "",
         "multiline": true,

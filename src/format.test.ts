@@ -71,6 +71,31 @@ test('presents balance in the status bar and detailed tooltip', () => {
   assert.ok(longLabel.tooltip.includes('My custom title: 287,99 ₽'))
 })
 
+test('presents subscription windows compactly in the status bar and tooltip', () => {
+  const subscriptionSnapshot = {
+    balance: '110.662699',
+    subscription: {
+      tier: 'starter',
+      expiresAt: new Date(2027, 0, 9, 12, 40, 10).getTime(),
+      quotas: {
+        session: { used: '53', limit: '3000', window: '3h', resetInSec: 2800 },
+        week: { used: '53', limit: '15000', window: 'iso-week', resetInSec: 488801 }
+      }
+    },
+    fetchedAt,
+    sourceUrl: 'https://api.neuraldeep.ru/v1/limits'
+  }
+  const p = presentBalance(subscriptionSnapshot, { lowBalanceThreshold: 100 }, 'NeuralDeep')
+  assert.equal(p.text, 'NeuralDeep: 110,66 ₽ | 2%')
+  assert.ok(p.tooltip.includes('NeuralDeep: 110,66 ₽'))
+  assert.ok(p.tooltip.includes('Подписка: starter (до 09.01.2027'))
+  assert.ok(p.tooltip.includes('3ч: 2% (через 47м)'))
+  assert.ok(p.tooltip.includes('нед: 0% (через 6д)'))
+  assert.ok(!p.tooltip.includes('3000'))
+  assert.ok(!p.tooltip.includes('15000'))
+  assert.ok(p.tooltip.length <= MAX_TOOLTIP)
+})
+
 test('presents errors with last known balance and falls back cleanly', () => {
   const withoutLast = presentError('HTTP 500\nповтор', null)
   assert.equal(withoutLast.text, 'ProxyAPI: ошибка')

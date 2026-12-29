@@ -450,6 +450,24 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
       if (outcome?.ok) {
         const snap = outcome.snapshot
         const tone = presentationTone(snap.balance, settings.lowBalanceThreshold)
+
+        const subscription = snap.subscription
+          ? {
+              tier: snap.subscription.tier,
+              expiresAtText: formatDateTime(snap.subscription.expiresAt),
+              quotas: Object.entries(snap.subscription.quotas).map(([id, quota]) => ({
+                id,
+                used: quota.used,
+                limit: quota.limit,
+                percent:
+                  quota.limit !== '0'
+                    ? (Number(quota.used) / Number(quota.limit)) * 100
+                    : 0,
+                window: quota.window ?? null
+              }))
+            }
+          : null
+
         return {
           sourceId: target.sourceId,
           adapterId: target.adapter.id,
@@ -468,7 +486,8 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
           fetchedAt: snap.fetchedAt,
           spend1hText,
           spend24hText,
-          spend7dText
+          spend7dText,
+          subscription
         }
       }
 
@@ -493,7 +512,8 @@ function createRuntime(orca: OrcaWorkerApi): Runtime {
         fetchedAt: lastGood?.fetchedAt ?? null,
         spend1hText,
         spend24hText,
-        spend7dText
+        spend7dText,
+        subscription: null
       }
     })
 
