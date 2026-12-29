@@ -3,7 +3,7 @@
   "manifestVersion": 2,
   "id": "llm-balance",
   "name": "LLM Balance",
-  "version": "0.2.1",
+  "version": "0.2.2",
   "description": "Track balances of multiple LLM providers (ProxyAPI, RouterAI and custom sources from your OpenCode config) in up to 8 status bar slots and a sidebar panel, with exact decimal SQLite history and CSV export.",
   "author": {
     "name": "Valeriy Vyrva",
