@@ -1,6 +1,6 @@
 {
   "name": "orca-llm-balance",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "private": true,
   "description": "Orca plugin that shows LLM provider balances (ProxyAPI, RouterAI) in the status bar, a sidebar panel and SQLite history",
   "license": "MIT",
