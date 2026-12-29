@@ -35,12 +35,18 @@ jobs:
           tag_version="${GITHUB_REF_NAME#v}"
           manifest_version="$(jq -r '.version' orca-plugin.json)"
           package_version="$(jq -r '.version' package.json)"
+          lock_version="$(jq -r '.version' package-lock.json)"
+          lock_root_version="$(jq -r '.packages[""].version' package-lock.json)"
           if [ "$tag_version" != "$manifest_version" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match orca-plugin.json version ${manifest_version}"
             exit 1
           fi
           if [ "$tag_version" != "$package_version" ]; then
             echo "::error::Tag ${GITHUB_REF_NAME} does not match package.json version ${package_version}"
+            exit 1
+          fi
+          if [ "$tag_version" != "$lock_version" ] || [ "$tag_version" != "$lock_root_version" ]; then
+            echo "::error::Tag ${GITHUB_REF_NAME} does not match package-lock.json version ${lock_version}/${lock_root_version}"
             exit 1
           fi
 
