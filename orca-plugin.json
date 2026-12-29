@@ -1,10 +1,10 @@
 {
   "$schema": "https://raw.githubusercontent.com/stablyai/orca/main/docs/schemas/plugins/orca-plugin.v2.schema.json",
   "manifestVersion": 2,
-  "id": "proxyapi-balance",
-  "name": "ProxyAPI Balance",
-  "version": "0.1.0",
-  "description": "Shows the current ProxyAPI balance in Orca's status bar and keeps a history of balance readings.",
+  "id": "llm-balance",
+  "name": "LLM Balance",
+  "version": "0.2.0",
+  "description": "Track balances of multiple LLM providers (ProxyAPI, RouterAI and custom sources from your OpenCode config) in up to 8 status bar slots and a sidebar panel, with exact decimal SQLite history and CSV export.",
   "author": {
     "name": "Valeriy Vyrva",
     "url": "https://github.com/valery1707"
@@ -14,19 +14,19 @@
   "license": "MIT",
   "cover": {
     "path": "assets/cover.png",
-    "alt": "ProxyAPI Balance plugin for Orca: a real Orca window in dark theme with the ProxyAPI balance in the status bar, plus zoomed light and dark status bar strips."
+    "alt": "LLM Balance cover: status bar slots for ProxyAPI, RouterAI and Corp, plus Overview cards and SQLite History table."
   },
   "screenshots": [
     {
       "path": "assets/screenshot-light.png",
-      "alt": "Orca in light theme with the ProxyAPI balance shown in the bottom-right status bar.",
-      "caption": "ProxyAPI balance in the light theme status bar",
+      "alt": "Light theme: ProxyAPI, RouterAI and Corp balance slots in the status bar and Overview cards with budgets and spend.",
+      "caption": "Light theme: multiple provider balances in the status bar and the Overview tab",
       "theme": "light"
     },
     {
       "path": "assets/screenshot-dark.png",
-      "alt": "Orca in dark theme with the ProxyAPI balance shown in the bottom-right status bar.",
-      "caption": "ProxyAPI balance in the dark theme status bar",
+      "alt": "Dark theme: History tab with balance, spend and budget table from SQLite, plus CSV export and status bar slots.",
+      "caption": "Dark theme: exact SQLite history with filters, spend per interval and CSV export",
       "theme": "dark"
     }
   ],
@@ -47,19 +47,59 @@
   "contributes": {
     "statusBarItems": [
       {
-        "id": "balance",
-        "text": "ProxyAPI: …",
-        "icon": "gauge",
-        "tone": "neutral",
-        "tooltip": "ProxyAPI: ожидание данных о балансе",
+        "id": "balance-1",
         "alignment": "right",
-        "command": "proxyapi-balance.refresh"
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-2",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-3",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-4",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-5",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-6",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-7",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
+      },
+      {
+        "id": "balance-8",
+        "alignment": "right",
+        "command": "llm-balance.refresh"
       }
     ],
     "commands": [
       {
-        "id": "proxyapi-balance.refresh",
-        "title": "ProxyAPI Balance: Refresh Now"
+        "id": "llm-balance.refresh",
+        "title": "LLM Balance: обновить балансы"
+      }
+    ],
+    "panels": [
+      {
+        "id": "llm-balance",
+        "title": "LLM Balance",
+        "icon": "bar-chart-3",
+        "entry": "src/panel.tsx",
+        "ui": "components"
       }
     ],
     "settings": [
@@ -72,17 +112,29 @@
         "placeholder": "~/.config/opencode/opencode.json"
       },
       {
-        "key": "providerId",
-        "title": "OpenCode provider ID",
-        "description": "Provider key under \"providers\" whose settings.baseURL and settings.apiKey are used.",
+        "key": "sources",
+        "title": "Balance sources",
+        "description": "Leave empty to auto-discover proxyapi and routerai providers (by key or baseURL host). Otherwise list one per line: providerId or adapter:providerId (adapters: proxyapi, routerai). Lines starting with # are comments.",
         "type": "string",
-        "default": "proxyapi",
+        "default": "",
+        "multiline": true,
+        "maxLength": 4000,
         "placeholder": "proxyapi"
+      },
+      {
+        "key": "balanceUrls",
+        "title": "Balance URL overrides",
+        "description": "Optional endpoint URL overrides, one per line: <providerId> = <url> or <adapter:providerId> = <url>. adapter:providerId takes priority over providerId. Leave a provider out to derive its URL from baseURL.",
+        "type": "string",
+        "default": "",
+        "multiline": true,
+        "maxLength": 8000,
+        "placeholder": "routerai = https://routerai.ru/api/v1/credits"
       },
       {
         "key": "refreshIntervalSec",
         "title": "Refresh interval (seconds)",
-        "description": "How often the balance is requested from ProxyAPI.",
+        "description": "How often balances are requested from the configured sources.",
         "type": "integer",
         "default": 15,
         "minimum": 5,
@@ -91,18 +143,28 @@
       {
         "key": "lowBalanceThreshold",
         "title": "Low balance warning (RUB)",
-        "description": "Show a warning tone when the balance is at or below this amount. Set to 0 to disable.",
+        "description": "Show a warning tone when a balance is at or below this amount. Set to 0 to disable.",
         "type": "number",
         "default": 100,
         "minimum": 0
       },
       {
-        "key": "balanceUrl",
-        "title": "Balance endpoint URL (optional)",
-        "description": "Leave empty to derive <origin>/proxyapi/balance from the provider's baseURL.",
-        "type": "string",
-        "default": "",
-        "placeholder": "https://api.proxyapi.ru/proxyapi/balance"
+        "key": "historyRetentionDays",
+        "title": "History retention (days)",
+        "description": "Keep balance samples newer than this many days before each source's latest sample, in SQLite.",
+        "type": "integer",
+        "default": 7,
+        "minimum": 1,
+        "maximum": 365
+      },
+      {
+        "key": "historyMaxSamples",
+        "title": "History max samples per source",
+        "description": "Maximum number of stored balance samples kept for each source in SQLite.",
+        "type": "integer",
+        "default": 2880,
+        "minimum": 10,
+        "maximum": 100000
       }
     ]
   }
