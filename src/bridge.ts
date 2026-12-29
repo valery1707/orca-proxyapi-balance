@@ -23,6 +23,17 @@ export type SourceCardView = {
   spend1hText: string | null
   spend24hText: string | null
   spend7dText: string | null
+  subscription: {
+    tier: string
+    expiresAtText: string
+    quotas: Array<{
+      id: string
+      used: string
+      limit: string
+      percent: number
+      window: string | null
+    }>
+  } | null
 }
 
 export type BalanceSnapshotView = {

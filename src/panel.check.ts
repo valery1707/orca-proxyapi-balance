@@ -56,6 +56,7 @@ const baseSettings = {
 const PROXY_BALANCE_URL = 'https://api.proxyapi.ru/proxyapi/balance'
 const ROUTER_BALANCE_URL = 'https://routerai.ru/api/v1/credits'
 const CORP_BALANCE_URL = 'https://corp.proxyapi.ru/proxyapi/balance'
+const NEURAL_BALANCE_URL = 'https://api.neuraldeep.ru/v1/limits'
 
 const DEMO_NOW = Math.floor(Date.now() / 1000) * 1000
 const MINUTE_MS = 60_000
@@ -85,6 +86,26 @@ writeFileSync(
           settings: {
             baseURL: 'https://corp.proxyapi.ru/v1',
             apiKey: 'sk-demo-corp-key'
+          }
+        }
+      }
+    },
+    null,
+    2
+  ),
+  'utf8'
+)
+
+const neuralConfigPath = join(tempRoot, 'opencode-neural.json')
+writeFileSync(
+  neuralConfigPath,
+  JSON.stringify(
+    {
+      providers: {
+        neuraldeep: {
+          settings: {
+            baseURL: 'https://api.neuraldeep.ru/v1',
+            apiKey: 'sk-demo-neuraldeep-key'
           }
         }
       }
@@ -226,6 +247,64 @@ const DEMO_BODIES: Record<string, string> = Object.fromEntries(
   })
 )
 
+DEMO_BODIES[NEURAL_BALANCE_URL] = JSON.stringify({
+  schema: 1,
+  observed_at: '2026-12-29T08:13:19Z',
+  tier: 'starter',
+  tier_expires_at: '2027-01-09T12:40:10.689857+00:00',
+  unlimited_volume: false,
+  options: [],
+  bypass: false,
+  fair_use: true,
+  key: {
+    name: 'Демо',
+    status: 'ok',
+    billing_mode: 'subscription',
+    cap: null,
+    remaining_rub: null,
+    spend_limits: { day: null, week: null, month: null },
+    spend_limit: null
+  },
+  decision: {
+    scope: 'chat',
+    can_request: true,
+    blockers: [],
+    notices: [],
+    retry_after_sec: null
+  },
+  blocked_models: [],
+  chat: {
+    session: {
+      used: 53,
+      limit: 3000,
+      remaining: 2947,
+      reset_in_sec: 2800,
+      resets_at: '2026-12-29T08:59:59Z',
+      window: '3h'
+    },
+    week: {
+      used: 53,
+      limit: 15000,
+      remaining: 14947,
+      reset_in_sec: 488801,
+      resets_at: '2027-01-04T00:00:00Z',
+      window: 'iso-week'
+    },
+    rpm: {
+      used: 0,
+      limit: 40,
+      remaining: 40,
+      reset_in_sec: 41
+    },
+    cooldown_sec: 0,
+    scope: 'account'
+  },
+  wallet: {
+    balance_rub: 110.662699,
+    spent_rub_30d: 2389.337306
+  }
+})
+
 globalThis.fetch = (async (input: unknown) => {
   const rawUrl =
     typeof input === 'string'
@@ -291,6 +370,14 @@ export default defineCheck({
       plugin: {
         'llm-balance.tab': 'history'
       }
+    }
+  },
+  demo_neuraldeep: {
+    theme: 'light',
+    settings: {
+      ...baseSettings,
+      configPath: neuralConfigPath,
+      sources: 'neuraldeep'
     }
   }
 })

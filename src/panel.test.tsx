@@ -45,6 +45,7 @@ function makeCard(overrides: Partial<SourceCardView> = {}): SourceCardView {
     spend1hText: '10,50 ₽',
     spend24hText: '25,00 ₽',
     spend7dText: '100,00 ₽',
+    subscription: null,
     ...overrides
   }
 }

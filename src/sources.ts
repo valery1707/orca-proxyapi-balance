@@ -7,8 +7,9 @@ import {
 } from './opencode-config'
 import { proxyApiAdapter } from './proxyapi'
 import { routerAiAdapter } from './routerai'
+import { neuralDeepAdapter } from './neuraldeep'
 
-export const ADAPTERS: readonly BalanceSourceAdapter[] = [proxyApiAdapter, routerAiAdapter]
+export const ADAPTERS: readonly BalanceSourceAdapter[] = [proxyApiAdapter, routerAiAdapter, neuralDeepAdapter]
 
 export type SourceTarget = {
   /** Deterministic id `${adapterId}:${providerKey}`. */

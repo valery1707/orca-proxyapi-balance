@@ -7,10 +7,25 @@ export type SourceBalanceBudget = {
   used: string
 }
 
+export type SourceBalanceQuota = {
+  used: string
+  limit: string
+  window?: string
+  resetsAt?: number
+  resetInSec?: number
+}
+
+export type SourceSubscriptionData = {
+  tier: string
+  expiresAt: number
+  quotas: Record<string, SourceBalanceQuota>
+}
+
 export type SourceBalanceData = {
   balance: string
   currency: string
   budget?: SourceBalanceBudget
+  subscription?: SourceSubscriptionData
   fetchedAt: number
   sourceUrl: string
 }
